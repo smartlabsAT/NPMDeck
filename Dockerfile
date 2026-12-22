@@ -3,12 +3,12 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Install pnpm
-RUN corepack enable && corepack prepare pnpm@latest --activate
-
 # Copy package files
 COPY package.json ./
 COPY pnpm-lock.yaml ./
+
+# Install the pnpm version pinned in package.json
+RUN corepack enable && corepack install
 
 # Install dependencies
 RUN pnpm install --frozen-lockfile
@@ -30,12 +30,12 @@ RUN apk add --no-cache dumb-init
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001
 
-# Install pnpm
-RUN corepack enable && corepack prepare pnpm@latest --activate
-
 # Copy package files
 COPY package.json ./
 COPY pnpm-lock.yaml ./
+
+# Install the pnpm version pinned in package.json
+RUN corepack enable && corepack install
 
 # Install production dependencies only
 RUN pnpm install --prod --frozen-lockfile
