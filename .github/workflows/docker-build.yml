@@ -49,6 +49,19 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable={{is_default_branch}}
 
+      # Never publish an image that does not start
+      - name: Build image for smoke test
+        uses: docker/build-push-action@v4
+        with:
+          context: .
+          push: false
+          load: true
+          tags: npmdeck:smoke
+          cache-from: type=gha
+
+      - name: Smoke test Docker image
+        run: ./scripts/smoke-test-image.sh npmdeck:smoke
+
       - name: Build and push Docker image
         uses: docker/build-push-action@v4
         with:

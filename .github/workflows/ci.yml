@@ -25,7 +25,6 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v3
         with:
-          version: 8
           run_install: false
 
       - name: Setup Node.js
@@ -35,7 +34,7 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Run TypeScript type checking
         run: pnpm run typecheck
@@ -93,7 +92,6 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v3
         with:
-          version: 8
           run_install: false
 
       - name: Setup Node.js
@@ -103,7 +101,7 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Build application
         run: pnpm run build
@@ -117,6 +115,9 @@ jobs:
             echo "❌ Build failed - dist directory not found"
             exit 1
           fi
+
+      - name: Test production server
+        run: pnpm run test:server
 
   docker:
     name: Docker Build Test
@@ -135,6 +136,10 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           tags: npmdeck:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Smoke test Docker image
+        run: ./scripts/smoke-test-image.sh npmdeck:test
