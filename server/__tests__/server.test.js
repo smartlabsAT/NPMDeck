@@ -1,7 +1,10 @@
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { EventEmitter, once } = require('node:events');
+const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 
 const SERVER_ENTRY = path.join(__dirname, '../index.js');
@@ -13,6 +16,12 @@ const PORT_IN_USE_CODE = 'EADDRINUSE';
 const NPM_STATUS_PATH = '/api/';
 const NPM_STATUS_BODY = { status: 'OK' };
 const STUB_NOT_FOUND_BODY = { source: 'npm-stub' };
+const STUB_HANGING_PATH = '/api/hanging';
+const SHORT_PROXY_TIMEOUT_MS = 500;
+
+// Keeps a developer's own .env file from influencing the tests
+const EMPTY_DIRECTORY = fs.mkdtempSync(path.join(os.tmpdir(), 'npmdeck-test-'));
+process.on('exit', () => fs.rmSync(EMPTY_DIRECTORY, { recursive: true, force: true }));
 
 const listen = (server) =>
   new Promise((resolve, reject) => {
@@ -29,20 +38,33 @@ const getFreePort = async () => {
 
 /** Start a stand-in for the Nginx Proxy Manager backend. */
 const startNpmStub = async () => {
+  const events = new EventEmitter();
   const server = http.createServer((req, res) => {
+    if (req.url === STUB_HANGING_PATH) {
+      events.emit('hangingRequest');
+      res.once('close', () => events.emit('hangingRequestClosed'));
+      return;
+    }
     const isStatusRequest = req.url === NPM_STATUS_PATH;
     res.writeHead(isStatusRequest ? 200 : 404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(isStatusRequest ? NPM_STATUS_BODY : { ...STUB_NOT_FOUND_BODY, url: req.url }));
   });
   const port = await listen(server);
-  return { url: `http://${LOOPBACK}:${port}`, stop: () => server.close() };
+  return {
+    events,
+    url: `http://${LOOPBACK}:${port}`,
+    stop: () => {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
 };
 
 /** Start the production server on a free port and wait until it answers. */
-const startServer = async (env) => {
+const startServer = async (env, cwd = EMPTY_DIRECTORY) => {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await tryStartServer(env);
+      return await tryStartServer(env, cwd);
     } catch (error) {
       // Another process can take the free port before the server binds it
       if (attempt === MAX_START_ATTEMPTS || !error.message.includes(PORT_IN_USE_CODE)) {
@@ -52,11 +74,12 @@ const startServer = async (env) => {
   }
 };
 
-const tryStartServer = async (env) => {
+const tryStartServer = async (env, cwd) => {
   const port = await getFreePort();
   const baseUrl = `http://${LOOPBACK}:${port}`;
   let output = '';
   const child = spawn(process.execPath, [SERVER_ENTRY], {
+    cwd,
     env: { ...process.env, NODE_ENV: 'production', PORT: String(port), ...env },
   });
   child.stdout.on('data', (chunk) => { output += chunk; });
@@ -164,6 +187,7 @@ test('exits with an error when the port is already in use', async () => {
     blocker.listen(0, () => resolve(blocker.address().port));
   });
   const child = spawn(process.execPath, [SERVER_ENTRY], {
+    cwd: EMPTY_DIRECTORY,
     env: { ...process.env, NODE_ENV: 'production', PORT: String(port) },
     timeout: STARTUP_TIMEOUT_MS,
   });
@@ -178,5 +202,59 @@ test('exits with an error when the port is already in use', async () => {
   } finally {
     child.kill();
     blocker.close();
+  }
+});
+
+test('answers with a JSON 504 when the backend does not respond in time', async () => {
+  const npm = await startNpmStub();
+  let server;
+  try {
+    server = await startServer({
+      NPM_API_URL: npm.url,
+      PROXY_TIMEOUT: String(SHORT_PROXY_TIMEOUT_MS),
+    });
+    const response = await fetch(`${server.baseUrl}${STUB_HANGING_PATH}`);
+    assert.equal(response.status, 504);
+    const body = await response.json();
+    assert.equal(body.error, 'Proxy Error');
+    assert.equal(body.code, 'ETIMEDOUT');
+    assert.equal((await fetch(server.baseUrl)).status, 200);
+  } finally {
+    server?.stop();
+    npm.stop();
+  }
+});
+
+test('cancels the backend request when the client disconnects', async () => {
+  const npm = await startNpmStub();
+  let server;
+  try {
+    server = await startServer({ NPM_API_URL: npm.url });
+    const signal = AbortSignal.timeout(STARTUP_TIMEOUT_MS);
+    const client = new AbortController();
+    const received = once(npm.events, 'hangingRequest', { signal });
+    const closed = once(npm.events, 'hangingRequestClosed', { signal });
+    const request = fetch(`${server.baseUrl}${STUB_HANGING_PATH}`, { signal: client.signal });
+    await received;
+    client.abort();
+    await assert.rejects(request, { name: 'AbortError' });
+    await closed;
+    assert.equal((await fetch(server.baseUrl)).status, 200);
+  } finally {
+    server?.stop();
+    npm.stop();
+  }
+});
+
+test('applies server settings from the .env file', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'npmdeck-env-'));
+  fs.writeFileSync(path.join(directory, '.env'), 'RATE_LIMIT_ENABLED=true\nRATE_LIMIT_MAX=1\n');
+  let server;
+  try {
+    server = await startServer({}, directory);
+    assert.equal((await fetch(server.baseUrl)).status, 429);
+  } finally {
+    server?.stop();
+    fs.rmSync(directory, { recursive: true });
   }
 });

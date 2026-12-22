@@ -222,6 +222,8 @@ docker run -d \
 | `PORT` | Server port | `3000` |
 | `NODE_ENV` | Environment mode | `development` |
 | `NPM_API_URL` | NPM backend URL | `http://localhost:81` |
+| `PROXY_TIMEOUT` | Time limit for NPM API requests in milliseconds | `900000` |
+| `RATE_LIMIT_ENABLED` | Limit requests per client, including assets | `false` |
 
 
 ## 🏗️ Architecture

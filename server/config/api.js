@@ -3,6 +3,10 @@ const logger = require('../utils/logger');
 // NPM reports its status at the API root; there is no dedicated health endpoint
 const NPM_STATUS_PATH = '/api/';
 
+// Same limit as NPM's own web interface; certificate requests can take several minutes
+const DEFAULT_PROXY_TIMEOUT_MS = 15 * 60 * 1000;
+const MIN_TIMEOUT_MS = 1000;
+
 /**
  * API Configuration for NPM Proxy Communication
  * Handles environment-specific settings, timeout configurations, and Docker networking
@@ -27,7 +31,7 @@ class APIConfig {
       // Proxy timeout settings
       timeouts: {
         request: parseInt(process.env.REQUEST_TIMEOUT, 10) || 30000,     // 30s
-        proxy: parseInt(process.env.PROXY_TIMEOUT, 10) || 30000,        // 30s
+        proxy: parseInt(process.env.PROXY_TIMEOUT, 10) || DEFAULT_PROXY_TIMEOUT_MS,
         connect: parseInt(process.env.CONNECT_TIMEOUT, 10) || 10000,    // 10s
         socket: parseInt(process.env.SOCKET_TIMEOUT, 10) || 60000,      // 60s
       },
@@ -163,12 +167,58 @@ class APIConfig {
     
     // Validate timeouts
     Object.entries(config.timeouts).forEach(([key, value]) => {
-      if (value < 1000 || value > 300000) { // 1s to 5min
+      if (value < MIN_TIMEOUT_MS || value > DEFAULT_PROXY_TIMEOUT_MS) {
         logger.warn(`Timeout ${key} value ${value}ms may be inappropriate`);
       }
     });
     
     logger.info('API configuration validated successfully');
+  }
+
+  /**
+   * Answer a failed proxy request with a JSON error
+   */
+  handleProxyError(err, req, res) {
+    logger.error('Proxy error:', {
+      error: err.message,
+      code: err.code,
+      target: this.config.npmApiUrl,
+      path: req.path,
+      method: req.method
+    });
+    
+    // WebSocket errors pass a raw socket instead of an HTTP response
+    if (typeof res?.status !== 'function') {
+      res?.destroy();
+      return;
+    }
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    
+    // Determine error type and response
+    let statusCode = 502;
+    let errorMessage = 'Bad Gateway - Unable to reach NPM backend';
+    
+    if (err.code === 'ECONNREFUSED') {
+      statusCode = 503;
+      errorMessage = 'Service Unavailable - NPM backend is not responding';
+    } else if (err.code === 'ENOTFOUND') {
+      statusCode = 502;
+      errorMessage = 'Bad Gateway - NPM backend hostname not found';
+    } else if (err.code === 'ETIMEDOUT') {
+      statusCode = 504;
+      errorMessage = 'Gateway Timeout - NPM backend request timed out';
+    }
+    
+    res.status(statusCode).json({
+      error: 'Proxy Error',
+      message: errorMessage,
+      code: err.code,
+      timestamp: new Date().toISOString(),
+      requestId: req.headers['x-request-id'] || 'unknown'
+    });
   }
 
   /**
@@ -179,52 +229,27 @@ class APIConfig {
       target: this.config.npmApiUrl,
       changeOrigin: true,
       pathRewrite: (path) => `/api${path}`,
-      timeout: this.config.timeouts.request,
+      timeout: this.config.timeouts.proxy,
       proxyTimeout: this.config.timeouts.proxy,
       
       on: {
-        error: (err, req, res) => {
-          logger.error('Proxy error:', {
-            error: err.message,
-            code: err.code,
-            target: this.config.npmApiUrl,
-            path: req.path,
-            method: req.method
+        start: (req, res) => {
+          // A listener keeps Node from closing the timed out connection without a response
+          res.once('timeout', () => {
+            const error = new Error('NPM backend did not respond in time');
+            error.code = 'ETIMEDOUT';
+            this.handleProxyError(error, req, res);
           });
-        
-          // WebSocket errors pass a raw socket instead of an HTTP response
-          if (typeof res?.status !== 'function') {
-            res?.destroy();
-            return;
-          }
-          if (res.headersSent) {
-            res.end();
-            return;
-          }
-          
-          // Determine error type and response
-          let statusCode = 502;
-          let errorMessage = 'Bad Gateway - Unable to reach NPM backend';
-        
-          if (err.code === 'ECONNREFUSED') {
-            statusCode = 503;
-            errorMessage = 'Service Unavailable - NPM backend is not responding';
-          } else if (err.code === 'ENOTFOUND') {
-            statusCode = 502;
-            errorMessage = 'Bad Gateway - NPM backend hostname not found';
-          } else if (err.code === 'ETIMEDOUT') {
-            statusCode = 504;
-            errorMessage = 'Gateway Timeout - NPM backend request timed out';
-          }
-        
-          res.status(statusCode).json({
-            error: 'Proxy Error',
-            message: errorMessage,
-            code: err.code,
-            timestamp: new Date().toISOString(),
-            requestId: req.headers['x-request-id'] || 'unknown'
+        },
+        proxyReq: (proxyReq, req, res) => {
+          // Do not keep the backend busy after the client has disconnected
+          res.once('close', () => {
+            if (!res.writableFinished) {
+              proxyReq.destroy();
+            }
           });
-        }
+        },
+        error: (err, req, res) => this.handleProxyError(err, req, res)
       },
       
       // Self-handle response for better error control
