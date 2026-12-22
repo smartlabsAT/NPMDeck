@@ -118,7 +118,7 @@ router.post('/test-connectivity', async (req, res) => {
     // Default test endpoints if none provided
     const testEndpoints = endpoints.length > 0 ? endpoints : [
       '/api',
-      '/api/health',
+      '/api/',
       '/api/nginx/proxy-hosts',
       '/api/settings'
     ];

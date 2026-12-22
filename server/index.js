@@ -2,7 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const path = require('path');
 const dotenv = require('dotenv');
@@ -213,7 +213,12 @@ app.use((err, req, res, next) => {
 });
 
 // Start server
-const server = app.listen(PORT, () => {
+const server = app.listen(PORT, (error) => {
+  // Express 5 passes listen errors to this callback instead of throwing them
+  if (error) {
+    logger.error(`Failed to start server on port ${PORT}:`, error);
+    process.exit(1);
+  }
   logger.server(`NPMDeck Server running on port ${PORT}`);
   logger.server(`Environment: ${process.env.NODE_ENV || 'development'}`);
   logger.server(`NPM API URL: ${API_URL}`);
