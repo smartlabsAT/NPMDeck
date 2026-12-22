@@ -19,6 +19,7 @@ services:
       - ./.env.development:/app/.env
     environment:
       - NODE_ENV=development
+      - PORT=3000
       - NPM_API_URL=${NPM_API_URL:-http://host.docker.internal:81}
       - VITE_API_URL=/api
       - DOCKER_NETWORK=npmdeck

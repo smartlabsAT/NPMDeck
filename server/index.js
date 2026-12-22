@@ -1,3 +1,6 @@
+// Must run first: the modules below read process.env while they load
+require('dotenv').config();
+
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -5,15 +8,11 @@ const morgan = require('morgan');
 const { rateLimit } = require('express-rate-limit');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const path = require('path');
-const dotenv = require('dotenv');
 const logger = require('./utils/logger');
 const apiConfig = require('./config/api');
 const httpClient = require('./utils/httpClient');
 const dockerMiddleware = require('./middleware/docker');
 const apiMonitor = require('./utils/apiMonitor');
-
-// Load environment variables
-dotenv.config();
 
 // Get configuration with Docker awareness
 const config = apiConfig.getConfig();

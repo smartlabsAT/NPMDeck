@@ -5,6 +5,21 @@ All notable changes to NPMDeck will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-22
+
+### Fixed
+- Saving "Custom HTML" as the default site failed with HTTP 400, and saved HTML was not loaded
+- Values in `.env` did not reach the server configuration. Check `PORT` and `NPM_API_URL` in your `.env` before updating: they were ignored until now, so the server used port 3000 and `http://localhost:81`. Container environment variables are not affected.
+- The development server follows the `PORT` from `.env`
+- The settings page shows an error and disables saving when the current settings cannot be loaded
+- Requests to Nginx Proxy Manager were cut off after 30 seconds without an error. The limit is now 15 minutes, as in Nginx Proxy Manager itself, and a timeout returns a JSON 504. `PROXY_TIMEOUT` controls the limit; `REQUEST_TIMEOUT` no longer affects it.
+
+### Changed
+- Rate limiting is now disabled in `.env.production`. It never took effect before, and its limit of 100 requests per 15 minutes includes assets. If your own `.env` enables it, it now becomes active.
+
+### CI
+- Unit tests run on pull requests to `main`
+
 ## [0.4.0] - 2026-12-22
 
 ### Security
