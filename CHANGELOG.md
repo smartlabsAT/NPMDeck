@@ -5,6 +5,23 @@ All notable changes to NPMDeck will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-22
+
+### Fixed
+- Production server crashed on startup because of a wildcard route that Express 5 rejects. This affected the Docker images since 0.1.4.
+- Blank page when opening NPMDeck over plain HTTP through a LAN IP or hostname
+- Docker build failed with current pnpm releases; the pnpm version is now pinned in `package.json`
+
+### Changed
+- Split oversized components into sub-components (#103)
+- Expanded test coverage with component, hook and integration tests (#104)
+- Propagated the BaseEntity hierarchy across all API entity types (#105)
+- Added explicit return type interfaces to hooks (#106)
+- Extracted shared filter constants (#89)
+
+### CI
+- The amd64 Docker image is started and checked before images are published
+
 ## [0.3.1] - 2026-02-14
 
 ### Added
