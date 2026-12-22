@@ -68,7 +68,9 @@ class APIConfig {
               fontSrc: ["'self'", "data:"],
               objectSrc: ["'none'"],
               mediaSrc: ["'self'"],
-              frameSrc: ["'none'"]
+              frameSrc: ["'none'"],
+              // Helmet enables this by default, which breaks plain HTTP access via LAN IP or hostname
+              upgradeInsecureRequests: null
             }
           },
           crossOriginEmbedderPolicy: false
