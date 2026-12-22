@@ -2,20 +2,15 @@ import api from './config'
 
 export type SettingValue = string | number | boolean | Record<string, unknown>
 
-export interface SettingMeta {
-  key: string
-  label: string
-  type: string
-  placeholder?: string
-  default?: SettingValue
-}
+/** Extra data of a setting, e.g. the custom HTML or redirect URL of the default site */
+export type SettingMeta = Record<string, unknown>
 
 export interface Setting {
   id: string
   name: string
   description: string
   value: SettingValue
-  meta: SettingMeta[]
+  meta: SettingMeta
 }
 
 export const settingsApi = {
@@ -29,7 +24,7 @@ export const settingsApi = {
     return response.data
   },
 
-  async update(id: string, data: { value: SettingValue }): Promise<Setting> {
+  async update(id: string, data: { value: SettingValue; meta?: SettingMeta }): Promise<Setting> {
     const response = await api.put<Setting>(`/settings/${id}`, data)
     return response.data
   },

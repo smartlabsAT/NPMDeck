@@ -29,6 +29,7 @@ interface DefaultSiteTabProps {
   defaultSiteHtml: string
   defaultSiteCards: React.ReactNode
   saving: boolean
+  canSave: boolean
   onSetDefaultSiteHtml: (html: string) => void
   onSaveDefaultSite: () => void
   onCopyHtml: () => void
@@ -44,6 +45,7 @@ const DefaultSiteTab = ({
   defaultSiteHtml,
   defaultSiteCards,
   saving,
+  canSave,
   onSetDefaultSiteHtml,
   onSaveDefaultSite,
   onCopyHtml,
@@ -222,7 +224,7 @@ const DefaultSiteTab = ({
           variant="contained"
           color="primary"
           onClick={onSaveDefaultSite}
-          disabled={saving || (defaultSiteType === 'html' && !defaultSiteHtml.trim())}
+          disabled={saving || !canSave || (defaultSiteType === 'html' && !defaultSiteHtml.trim())}
           startIcon={saving ? <CircularProgress size={20} /> : <SaveIcon />}
         >
           {saving ? 'Saving...' : 'Save Default Site Settings'}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
+  Alert,
   Box,
   Card,
   CardContent,
@@ -74,6 +75,8 @@ const DEFAULT_SITE_OPTIONS: DefaultSiteOption[] = [
   }
 ]
 
+const DEFAULT_SITE_SETTING_ID = 'default-site'
+
 const Settings = () => {
   const theme = useTheme()
   const { tab } = useParams<{ tab?: string }>()
@@ -96,10 +99,10 @@ const Settings = () => {
   }
   
   const [activeTab, setActiveTab] = useState(getInitialTab())
-  const [_settings, setSettings] = useState<Setting[]>([])
+  const [settings, setSettings] = useState<Setting[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [_error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [defaultSiteType, setDefaultSiteType] = useState<string>('congratulations')
   const [defaultSiteHtml, setDefaultSiteHtml] = useState<string>(DEFAULT_HTML.html)
   
@@ -174,19 +177,12 @@ const Settings = () => {
       setSettings(data)
       
       // Find default site setting
-      const defaultSiteSetting = data.find(s => s.id === 'default-site')
-      if (defaultSiteSetting && defaultSiteSetting.value) {
-        if (typeof defaultSiteSetting.value === 'string') {
-          setDefaultSiteType(defaultSiteSetting.value)
-        } else if (typeof defaultSiteSetting.value === 'object' && defaultSiteSetting.value !== null) {
-          const valueObj = defaultSiteSetting.value
-          if (typeof valueObj.type === 'string') {
-            setDefaultSiteType(valueObj.type)
-            if (valueObj.type === 'html' && typeof valueObj.html === 'string') {
-              setDefaultSiteHtml(valueObj.html)
-            }
-          }
-        }
+      const defaultSiteSetting = data.find(s => s.id === DEFAULT_SITE_SETTING_ID)
+      if (typeof defaultSiteSetting?.value === 'string') {
+        setDefaultSiteType(defaultSiteSetting.value)
+      }
+      if (typeof defaultSiteSetting?.meta?.html === 'string') {
+        setDefaultSiteHtml(defaultSiteSetting.meta.html)
       }
       
     } catch (err: unknown) {
@@ -216,22 +212,22 @@ const Settings = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tabNameToIndex is stable
   }, [tab, activeTab])
 
+  const savedDefaultSite = settings.find(s => s.id === DEFAULT_SITE_SETTING_ID)
+
   const handleSaveDefaultSite = async () => {
+    // Saving without the current values would overwrite them
+    if (!savedDefaultSite) return
+
     try {
       setSaving(true)
       
-      // For 'html' type, save with the HTML content
-      if (defaultSiteType === 'html') {
-        await settingsApi.update('default-site', { 
-          value: {
-            type: 'html',
-            html: defaultSiteHtml
-          }
-        })
-      } else {
-        // For other types, just save the type string
-        await settingsApi.update('default-site', { value: defaultSiteType })
-      }
+      // Start from the saved meta so that values not shown here, like a redirect URL, are kept
+      const savedMeta = savedDefaultSite.meta
+      const updated = await settingsApi.update(DEFAULT_SITE_SETTING_ID, {
+        value: defaultSiteType,
+        meta: defaultSiteType === 'html' ? { ...savedMeta, html: defaultSiteHtml } : { ...savedMeta },
+      })
+      setSettings(current => current.map(s => (s.id === updated.id ? updated : s)))
       
       showSuccess('settings', 'updated', 'Default site')
     } catch (err: unknown) {
@@ -281,6 +277,7 @@ const Settings = () => {
           description="Configure system-wide settings for Nginx Proxy Manager"
         />
       </Box>
+      {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
       <Paper>
         <Tabs
           value={activeTab}
@@ -325,6 +322,7 @@ const Settings = () => {
           defaultSiteHtml={defaultSiteHtml}
           defaultSiteCards={defaultSiteCards}
           saving={saving}
+          canSave={savedDefaultSite !== undefined}
           onSetDefaultSiteHtml={setDefaultSiteHtml}
           onSaveDefaultSite={handleSaveDefaultSite}
           onCopyHtml={() => {
