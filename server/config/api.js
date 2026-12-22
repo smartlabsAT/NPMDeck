@@ -1,5 +1,8 @@
 const logger = require('../utils/logger');
 
+// NPM reports its status at the API root; there is no dedicated health endpoint
+const NPM_STATUS_PATH = '/api/';
+
 /**
  * API Configuration for NPM Proxy Communication
  * Handles environment-specific settings, timeout configurations, and Docker networking
@@ -80,6 +83,7 @@ class APIConfig {
       // Health check configuration
       healthCheck: {
         enabled: process.env.HEALTH_CHECK_ENABLED !== 'false',
+        path: NPM_STATUS_PATH,
         interval: parseInt(process.env.HEALTH_CHECK_INTERVAL, 10) || 30000, // 30s
         timeout: parseInt(process.env.HEALTH_CHECK_TIMEOUT, 10) || 5000,    // 5s
         maxConsecutiveFailures: parseInt(process.env.HEALTH_CHECK_MAX_FAILURES, 10) || 3
@@ -98,7 +102,7 @@ class APIConfig {
       rateLimit: {
         enabled: process.env.RATE_LIMIT_ENABLED === 'true',
         windowMs: parseInt(process.env.RATE_LIMIT_WINDOW, 10) || 900000,   // 15 minutes
-        max: parseInt(process.env.RATE_LIMIT_MAX, 10) || 100,              // limit each IP to 100 requests per windowMs
+        limit: parseInt(process.env.RATE_LIMIT_MAX, 10) || 100,            // limit each IP to 100 requests per windowMs
         message: 'Too many requests from this IP, please try again later'
       },
       
@@ -178,85 +182,49 @@ class APIConfig {
       timeout: this.config.timeouts.request,
       proxyTimeout: this.config.timeouts.proxy,
       
-      // Headers handling
-      onProxyReq: (proxyReq, req, res) => {
-        if (this.config.logging.proxy) {
-          logger.debug(`Proxying ${req.method} ${req.path} to ${this.config.npmApiUrl}`);
+      on: {
+        error: (err, req, res) => {
+          logger.error('Proxy error:', {
+            error: err.message,
+            code: err.code,
+            target: this.config.npmApiUrl,
+            path: req.path,
+            method: req.method
+          });
+        
+          // WebSocket errors pass a raw socket instead of an HTTP response
+          if (typeof res?.status !== 'function') {
+            res?.destroy();
+            return;
+          }
+          if (res.headersSent) {
+            res.end();
+            return;
+          }
+          
+          // Determine error type and response
+          let statusCode = 502;
+          let errorMessage = 'Bad Gateway - Unable to reach NPM backend';
+        
+          if (err.code === 'ECONNREFUSED') {
+            statusCode = 503;
+            errorMessage = 'Service Unavailable - NPM backend is not responding';
+          } else if (err.code === 'ENOTFOUND') {
+            statusCode = 502;
+            errorMessage = 'Bad Gateway - NPM backend hostname not found';
+          } else if (err.code === 'ETIMEDOUT') {
+            statusCode = 504;
+            errorMessage = 'Gateway Timeout - NPM backend request timed out';
+          }
+        
+          res.status(statusCode).json({
+            error: 'Proxy Error',
+            message: errorMessage,
+            code: err.code,
+            timestamp: new Date().toISOString(),
+            requestId: req.headers['x-request-id'] || 'unknown'
+          });
         }
-        
-        // Forward authentication headers
-        if (req.headers.authorization) {
-          proxyReq.setHeader('Authorization', req.headers.authorization);
-        }
-        
-        // Forward cookies for session management
-        if (req.headers.cookie) {
-          proxyReq.setHeader('Cookie', req.headers.cookie);
-        }
-        
-        // Handle request body for POST/PUT
-        if ((req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') && req.body) {
-          const bodyData = JSON.stringify(req.body);
-          proxyReq.setHeader('Content-Type', 'application/json');
-          proxyReq.setHeader('Content-Length', Buffer.byteLength(bodyData));
-          proxyReq.write(bodyData);
-          proxyReq.end();
-        }
-        
-        // Add custom headers for NPM compatibility
-        proxyReq.setHeader('X-Forwarded-For', req.ip);
-        proxyReq.setHeader('X-Forwarded-Proto', req.protocol);
-        proxyReq.setHeader('X-Forwarded-Host', req.get('host'));
-      },
-      
-      // Response handling
-      onProxyRes: (proxyRes, req, res) => {
-        // Add CORS headers
-        proxyRes.headers['Access-Control-Allow-Origin'] = req.headers.origin || '*';
-        proxyRes.headers['Access-Control-Allow-Credentials'] = 'true';
-        proxyRes.headers['Access-Control-Allow-Methods'] = this.config.cors.methods.join(', ');
-        proxyRes.headers['Access-Control-Allow-Headers'] = this.config.cors.allowedHeaders.join(', ');
-        
-        // Remove problematic headers
-        delete proxyRes.headers['x-frame-options'];
-        
-        if (this.config.logging.proxy) {
-          logger.debug(`Proxy response: ${proxyRes.statusCode} for ${req.method} ${req.path}`);
-        }
-      },
-      
-      // Error handling with retry logic
-      onError: (err, req, res) => {
-        logger.error('Proxy error:', {
-          error: err.message,
-          code: err.code,
-          target: this.config.npmApiUrl,
-          path: req.path,
-          method: req.method
-        });
-        
-        // Determine error type and response
-        let statusCode = 502;
-        let errorMessage = 'Bad Gateway - Unable to reach NPM backend';
-        
-        if (err.code === 'ECONNREFUSED') {
-          statusCode = 503;
-          errorMessage = 'Service Unavailable - NPM backend is not responding';
-        } else if (err.code === 'ENOTFOUND') {
-          statusCode = 502;
-          errorMessage = 'Bad Gateway - NPM backend hostname not found';
-        } else if (err.code === 'ETIMEDOUT') {
-          statusCode = 504;
-          errorMessage = 'Gateway Timeout - NPM backend request timed out';
-        }
-        
-        res.status(statusCode).json({
-          error: 'Proxy Error',
-          message: errorMessage,
-          code: err.code,
-          timestamp: new Date().toISOString(),
-          requestId: req.headers['x-request-id'] || 'unknown'
-        });
       },
       
       // Self-handle response for better error control
@@ -302,7 +270,7 @@ class APIConfig {
     
     return {
       windowMs: this.config.rateLimit.windowMs,
-      max: this.config.rateLimit.max,
+      limit: this.config.rateLimit.limit,
       message: this.config.rateLimit.message,
       standardHeaders: true,
       legacyHeaders: false
@@ -323,7 +291,7 @@ class APIConfig {
     const axios = require('axios');
     
     try {
-      const response = await axios.get(`${this.config.npmApiUrl}/api/health`, {
+      const response = await axios.get(`${this.config.npmApiUrl}${this.config.healthCheck.path}`, {
         timeout: this.config.healthCheck.timeout,
         validateStatus: (status) => status < 500
       });

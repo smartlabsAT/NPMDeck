@@ -5,7 +5,7 @@
   
   [![GitHub Stars](https://img.shields.io/github/stars/smartlabsAT/NPMDeck?style=social)](https://github.com/smartlabsAT/NPMDeck)
   [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-  [![Node Version](https://img.shields.io/badge/node-%3E%3D18-brightgreen)](https://nodejs.org)
+  [![Node Version](https://img.shields.io/badge/node-%3E%3D24.15-brightgreen)](https://nodejs.org)
 </div>
 
 ---
@@ -38,7 +38,7 @@ NPMDeck is a **modern, responsive web interface** for [Nginx Proxy Manager](http
 
 ## 📋 Prerequisites
 
-- ✅ Node.js 20+ (LTS recommended)
+- ✅ Node.js 24.15+
 - 📦 pnpm 8+ (Package Manager)
 - 🐳 Docker (optional, for containerized deployment)
 - 🔧 Running instance of Nginx Proxy Manager backend

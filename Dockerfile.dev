@@ -1,5 +1,8 @@
 # Development Dockerfile
-FROM node:20-alpine
+FROM node:24-alpine
+
+# Shared location so the non-root user can use the pinned pnpm version
+ENV COREPACK_HOME=/usr/local/share/corepack
 
 WORKDIR /app
 
@@ -7,23 +10,25 @@ WORKDIR /app
 RUN apk add --no-cache git
 
 # Create non-root user
-RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001
+RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001 && chown nodejs:nodejs /app
 
 # Copy package files
-COPY package*.json ./
-COPY yarn.lock* ./
+COPY --chown=nodejs:nodejs package.json pnpm-lock.yaml ./
 
-# Install all dependencies (including dev)
-RUN npm install || yarn install
-
-# Copy source code
-COPY --chown=nodejs:nodejs . .
+# Install the pnpm version pinned in package.json
+RUN corepack enable && corepack install && chmod -R a+rX "$COREPACK_HOME"
 
 # Switch to non-root user
 USER nodejs
+
+# Install all dependencies (including dev)
+RUN pnpm install --frozen-lockfile
+
+# Copy source code
+COPY --chown=nodejs:nodejs . .
 
 # Expose ports for Vite and Express
 EXPOSE 5173 3000
 
 # Start development servers
-CMD ["npm", "run", "dev"]
+CMD ["pnpm", "run", "dev"]

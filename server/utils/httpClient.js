@@ -290,7 +290,7 @@ class HTTPClient {
    */
   async healthCheck() {
     try {
-      const response = await this.get('/api/health', {
+      const response = await this.get(this.config.healthCheck.path, {
         timeout: this.config.healthCheck.timeout
       });
       
@@ -315,7 +315,7 @@ class HTTPClient {
   async testConnection() {
     const tests = [
       { name: 'Basic Connectivity', path: '/api' },
-      { name: 'Health Check', path: '/api/health' },
+      { name: 'Health Check', path: this.config.healthCheck.path },
       { name: 'API Info', path: '/api/nginx/proxy-hosts' }
     ];
 

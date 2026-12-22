@@ -5,6 +5,26 @@ All notable changes to NPMDeck will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-22
+
+### Security
+- Updated all dependencies with known vulnerabilities. `pnpm audit --prod` reports no findings; two moderate findings remain in the development-only package `nodemon`.
+
+### Changed
+- Docker images, CI and local development use Node.js 24 (Node.js 20 is end of life)
+- Migrated to Vite 8, TypeScript 6, jsdom 31, express-rate-limit 8 and react-dropzone 20
+- Updated all other packages within their current major version, including React 19.3 and MUI 7.3.11
+- Dropping several files on the import dialog now loads the first one instead of rejecting all
+- Minimum browser versions follow the Vite 8 defaults: Chrome/Edge 111, Firefox 114, Safari 16.4
+- With rate limiting enabled, IPv6 clients are counted per /56 network
+- The development container uses pnpm with the pinned version
+
+### Fixed
+- `/health` always reported the Nginx Proxy Manager backend as unhealthy
+- API calls return a JSON error with a matching status code when the backend refuses the connection or its hostname cannot be resolved
+- The server exits with an error instead of reporting success when its port is already in use
+- Container health checks in `docker-compose.yml` used `curl`, which the image does not contain
+
 ## [0.3.2] - 2026-12-22
 
 ### Fixed
